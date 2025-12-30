@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Avatar Arena - Özel Savaş</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: radial-gradient(circle, #0f172a, #1e293b, #000000);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+
+        .winner-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            text-align: center;
+            background: rgba(15, 23, 42, 0.95);
+            padding: 40px;
+            border-radius: 30px;
+            border: 4px solid #fbbf24;
+            box-shadow: 0 0 60px rgba(251, 191, 36, 0.4);
+            transition: transform 0.7s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 100;
+            min-width: 280px;
+        }
+
+        .winner-screen.show {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .winner-image {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            border: 6px solid #fbbf24;
+            margin-bottom: 20px;
+            object-fit: cover;
+            animation: winnerPulse 2s infinite;
+        }
+
+        @keyframes winnerPulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.7); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 25px rgba(251, 191, 36, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+        }
+
+        #start-btn {
+            position: absolute;
+            padding: 18px 45px;
+            font-size: 22px;
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            z-index: 200;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            box-shadow: 0 10px 25px rgba(239, 68, 68, 0.4);
+            transition: all 0.3s ease;
+        }
+
+        #start-btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 15px 35px rgba(239, 68, 68, 0.6);
+        }
+
+        .restart-btn {
+            margin-top: 25px;
+            padding: 12px 25px;
+            background: #fbbf24;
+            color: #000;
+            border: none;
+            border-radius: 10px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .restart-btn:hover {
+            background: #f59e0b;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <button id="start-btn">SAVAŞI BAŞLAT</button>
+        <canvas id="arenaCanvas"></canvas>
+        
+        <div id="winnerScreen" class="winner-screen">
+            <div style="font-size: 60px; margin-bottom: 10px;">🏆</div>
+            <img id="winnerImg" class="winner-image" src="" alt="Kazanan">
+            <h1 style="color:#fbbf24; margin:10px 0; font-size: 2.5rem;">ŞAMPİYON!</h1>
+            <p id="winnerText" style="font-size: 1.2rem; color: #cbd5e1;"></p>
+            <button class="restart-btn" onclick="location.reload()">YENİ SAVAŞ</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('arenaCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('start-btn');
+        const winnerScreen = document.getElementById('winnerScreen');
+        const winnerImg = document.getElementById('winnerImg');
+        const winnerText = document.getElementById('winnerText');
+
+        let width, height;
+        let avatars = [];
+        let particles = [];
+        let gameActive = false;
+        let gameEnded = false;
+
+        // Yeni Imgur Linklerin
+        const avatarImages = [
+            "https://i.imgur.com/7LyxDzk.jpeg",
+            "https://i.imgur.com/llLagKH.jpeg",
+            "https://i.imgur.com/Sn8qYdp.jpeg"
+        ];
+
+        // Ses Sentezleyici
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSfx(freq, type, duration, vol) {
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch(e) {}
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x; this.y = y; this.color = color;
+                this.radius = Math.random() * 4 + 1;
+                this.vx = (Math.random() - 0.5) * 15;
+                this.vy = (Math.random() - 0.5) * 15;
+                this.alpha = 1;
+            }
+            update() { 
+                this.x += this.vx; 
+                this.y += this.vy; 
+                this.alpha -= 0.015; 
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Avatar {
+            constructor(src, x, y, id) {
+                this.id = id;
+                this.img = new Image();
+                this.img.src = src;
+                this.img.crossOrigin = "anonymous";
+                this.loaded = false;
+                this.img.onload = () => this.loaded = true;
+                
+                this.x = x; this.y = y;
+                this.radius = 40; // İdeal Küçük Boyut
+                this.hp = 100;
+                this.vx = (Math.random() - 0.5) * 12;
+                this.vy = (Math.random() - 0.5) * 12;
+                this.isDead = false;
+                this.color = ['#ef4444', '#3b82f6', '#10b981'][id % 3];
+            }
+
+            draw() {
+                if (this.isDead) return;
+
+                // HP Bar (Kırmızı Çizgi)
+                const barW = this.radius * 2;
+                const barH = 6;
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                ctx.fillRect(this.x - this.radius, this.y - this.radius - 15, barW, barH);
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(this.x - this.radius, this.y - this.radius - 15, barW * (this.hp / 100), barH);
+
+                // Avatar Daire
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.closePath();
+                ctx.clip();
+                
+                if (this.loaded) {
+                    ctx.drawImage(this.img, this.x - this.radius, this.y - this.radius, this.radius * 2, this.radius * 2);
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                }
+
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            update() {
+                if (this.isDead) return;
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Duvar çarpışması
+                if (this.x - this.radius < 0 || this.x + this.radius > width) {
+                    this.vx *= -1;
+                    this.x = this.x < this.radius ? this.radius : width - this.radius;
+                }
+                if (this.y - this.radius < 0 || this.y + this.radius > height) {
+                    this.vy *= -1;
+                    this.y = this.y < this.radius ? this.radius : height - this.radius;
+                }
+            }
+
+            die() {
+                this.isDead = true;
+                playSfx(100, 'square', 0.5, 0.2);
+                for (let i = 0; i < 40; i++) {
+                    particles.push(new Particle(this.x, this.y, this.color));
+                }
+            }
+        }
+
+        function handleCollisions() {
+            for (let i = 0; i < avatars.length; i++) {
+                for (let j = i + 1; j < avatars.length; j++) {
+                    const a1 = avatars[i];
+                    const a2 = avatars[j];
+                    if (a1.isDead || a2.isDead) continue;
+
+                    const dx = a2.x - a1.x;
+                    const dy = a2.y - a1.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < a1.radius + a2.radius) {
+                        // Hasar mekaniği
+                        const speed = Math.sqrt(Math.pow(a1.vx - a2.vx, 2) + Math.pow(a1.vy - a2.vy, 2));
+                        const dmg = Math.max(10, speed * 2.5);
+                        a1.hp -= dmg;
+                        a2.hp -= dmg;
+                        
+                        playSfx(200 + Math.random() * 100, 'sine', 0.1, 0.1);
+
+                        // Fiziksel tepki
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+                        const p = 2 * (a1.vx * nx + a1.vy * ny - a2.vx * nx - a2.vy * ny) / 2;
+
+                        a1.vx -= p * nx;
+                        a1.vy -= p * ny;
+                        a2.vx += p * nx;
+                        a2.vy += p * ny;
+
+                        // Üst üste binmeyi engelle
+                        const overlap = (a1.radius + a2.radius - dist) / 2;
+                        a1.x -= overlap * nx; a1.y -= overlap * ny;
+                        a2.x += overlap * nx; a2.y += overlap * ny;
+                    }
+                }
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function init() {
+            resize();
+            avatars = avatarImages.map((src, i) => {
+                const margin = 100;
+                return new Avatar(src, margin + Math.random() * (width - margin * 2), margin + Math.random() * (height - margin * 2), i);
+            });
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, width, height);
+            
+            if (gameActive) {
+                handleCollisions();
+                avatars.forEach(a => {
+                    if (!a.isDead) {
+                        a.update();
+                        if (a.hp <= 0) a.die();
+                    }
+                });
+
+                const alive = avatars.filter(a => !a.isDead);
+                if (alive.length === 1 && !gameEnded) {
+                    showWinner(alive[0]);
+                }
+            }
+
+            particles = particles.filter(p => p.alpha > 0);
+            particles.forEach(p => { p.update(); p.draw(); });
+            avatars.forEach(a => a.draw());
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function showWinner(winner) {
+            gameEnded = true;
+            playSfx(523.25, 'sine', 0.5, 0.2); // C5
+            setTimeout(() => playSfx(659.25, 'sine', 0.5, 0.2), 150); // E5
+            setTimeout(() => playSfx(783.99, 'sine', 0.5, 0.2), 300); // G5
+            
+            setTimeout(() => {
+                winnerImg.src = winner.img.src;
+                winnerText.innerText = `Harika bir mücadeleydi! Avatar #${winner.id + 1} ayakta kalan son savaşçı oldu.`;
+                winnerScreen.classList.add('show');
+            }, 800);
+        }
+
+        startBtn.addEventListener('click', () => {
+            audioCtx.resume();
+            gameActive = true;
+            startBtn.style.display = 'none';
+        });
+
+        window.addEventListener('resize', resize);
+        init();
+        gameLoop();
+    </script>
+</body>
+</html>
+
